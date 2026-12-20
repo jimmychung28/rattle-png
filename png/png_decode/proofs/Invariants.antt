@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, leb, length, ltb,
+    max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌,
+    ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌
+from Rattle.png_decode.crate.given use
+    chunks-body-given, palette-expand-given, unfilter-row-given, unfilter-unfilter-given
+use Rattle.png_decode.specs.Chunks as chunks
+use Rattle.png_decode.specs.Palette as palette
+use Rattle.png_decode.specs.Unfilter as unfilter
+from native.List use replicate
+
+abbrev pub chunks-body {𝓁} : chunks-body-given {𝓁, _}
+chunks-body = record {
+  chunks = λ now. (now.at ≤ length now.file.now)
+    × (chunks.body (length now.file.now) now.color now.palette now.stage now.stream now.file.now now.at
+      ≡ chunks.body (length now.file.now) now.color [] 0 [] now.file.now now.start);
+  chunks-measure = λ now. length now.file - now.at;
+}
+
+abbrev pub palette-expand {𝓁} : palette-expand-given {𝓁, _}
+palette-expand = record {
+  loop-index = λ now. palette.expand now.palette.now now.index-iterator now.pixels
+    ≡ palette.expand now.palette.now now.indices.now [];
+}
+
+abbrev pub unfilter-row {𝓁} : unfilter-row-given {𝓁, _}
+unfilter-row = record {
+  loop-byte = λ now. (length now.line + length now.byte-iterator ≡ length now.stored.now)
+    × (unfilter.row now.filter now.pixel_bytes now.prior.now now.byte-iterator now.line
+      ≡ unfilter.row now.filter now.pixel_bytes now.prior.now now.stored.now []);
+}
+
+abbrev pub unfilter-unfilter {𝓁} : unfilter-unfilter-given {𝓁, _}
+unfilter-unfilter = record {
+  loop-_row = λ now. (length now.prior ≡ now.row_bytes)
+    × (unfilter.rows (now.height - now._row) now.row_bytes now.pixel_bytes now.prior now.rest.now now.out
+      ≡ unfilter.rows now.height now.row_bytes now.pixel_bytes (replicate now.row_bytes 0) now.filtered.now []);
+}

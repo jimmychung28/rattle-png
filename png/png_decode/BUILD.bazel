@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "png_decode",
+    deps = [
+        "//crc32",
+        "@rattle//examples/zlib/format",
+        "@rattle//examples/zlib/lemmas",
+        "@rattle//examples/zlib/zip",
+        "@rattle//library/std",
+    ],
+)

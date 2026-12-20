@@ -1,0 +1,34 @@
+-- IHDR, the first chunk (ISO/IEC 15948, 11.2.2): the image's size and the layout of its samples.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, eqb, leb, length, ltb, ℕ, ◌&&◌, ◌+◌, ◌^◌, ◌||◌
+from Rattle.png_decode.specs.Bytes use word
+from native.List use get_or
+
+-- The color types: gray, RGB, an index into a palette, gray with alpha, and RGB with alpha.
+abbrev pub is_color : ℕ → Bool
+is_color color = eqb color 0 || eqb color 2 || eqb color 3 || eqb color 4 || eqb color 6
+
+-- The bytes of a pixel in the file, at 8 bits per sample. A pixel of a palette image is one index.
+abbrev pub pixel_bytes : (color : ℕ) → ℕ
+pixel_bytes color = cond (eqb color 2) 3 (cond (eqb color 4) 2 (cond (eqb color 6) 4 1))
+
+-- PLTE may come with color, and has to come with a palette image.
+abbrev pub may_have_palette : (color : ℕ) → Bool
+may_have_palette color = eqb color 2 || eqb color 3 || eqb color 6
+
+-- A width or a height is from 1 to 2 ^ 31 - 1.
+abbrev pub is_side : ℕ → Bool
+is_side side = leb 1 side && ltb side (2 ^ 31)
+
+-- The width, the height and the color type that IHDR's 13 bytes give: a width and a height of four bytes each,
+-- and a byte each for the bit depth, the color type, and the methods of compression, filtering and interlacing.
+-- This takes only a depth of 8 and no interlacing. The standard has only method 0 for the other two.
+abbrev pub header : (bytes : List ℕ) → Option (ℕ × ℕ × ℕ)
+header bytes =
+    cond
+      (eqb (length bytes) 13 && is_side (word bytes 0) && is_side (word bytes 4)
+        && eqb (get_or bytes 8 0) 8 && is_color (get_or bytes 9 0) && eqb (get_or bytes 10 0) 0
+        && eqb (get_or bytes 11 0) 0 && eqb (get_or bytes 12 0) 0)
+      (Some (word bytes 0, word bytes 4, get_or bytes 9 0))
+      None

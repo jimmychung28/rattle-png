@@ -1,0 +1,96 @@
+//! Each row is stored as a filter type and then its bytes, less a guess from the bytes before them.
+//! This adds the guesses back.
+
+ghost { use Rattle.png_decode.specs.Unfilter as twin };
+ghost { from native.List use replicate };
+
+/// Undoes the filters of `height` rows, each of which is a filter type and then `row_bytes` bytes.
+/// It gives `None` if `filtered` ends early, or for a filter type above 4.
+pub fn unfilter(filtered: &[u8], height: u32, row_bytes: usize, pixel_bytes: usize) -> Option<Vec<u8>>
+    requires { 0 < pixel_bytes }
+    ensures { result ≡ twin.rows height row_bytes pixel_bytes (replicate row_bytes 0) filtered.now [] }
+{
+    let mut out: Vec<u8> = Vec::new();
+    // The row above, which is zeros at first.
+    let mut prior: Vec<u8> = Vec::zeroed(row_bytes);
+    let mut rest = filtered;
+    for _row in 0..height {
+        if rest.len() <= row_bytes {
+            return None;
+        }
+        let filter = rest[0];
+        if filter > 4 {
+            return None;
+        }
+        let line = row(filter, pixel_bytes, &prior, &rest[1..1 + row_bytes]);
+        out.extend_from_bytes(&line);
+        prior = line;
+        rest = &rest[1 + row_bytes..];
+    }
+    Some(out)
+}
+
+/// The bytes of the row that was stored as `stored` under this filter, below the row `prior`.
+fn row(filter: u8, pixel_bytes: usize, prior: &[u8], stored: &[u8]) -> Vec<u8>
+    requires { 0 < pixel_bytes × length prior.now ≡ length stored.now }
+    ensures { result ≡ twin.row filter pixel_bytes prior.now stored.now [] }
+    ensures as_long { length result ≡ length stored.now }
+{
+    let mut line: Vec<u8> = Vec::new();
+    for &byte in stored {
+        let x = line.len();
+        let left = before(&line, x, pixel_bytes);
+        let corner = before(prior, x, pixel_bytes);
+        line.push(restore(filter, byte, left, prior[x], corner));
+    }
+    line
+}
+
+/// The byte a pixel before the one at `x`, which counts as 0 before the first pixel.
+fn before(bytes: &[u8], x: usize, pixel_bytes: usize) -> u8
+    requires { 0 < pixel_bytes × x ≤ length bytes.now }
+    ensures { result ≡ twin.before bytes.now x pixel_bytes }
+{
+    if x >= pixel_bytes { bytes[x - pixel_bytes] } else { 0 }
+}
+
+/// The byte that was stored as `stored` under this filter. Sums wrap at 256.
+fn restore(filter: u8, stored: u8, left: u8, up: u8, corner: u8) -> u8
+    ensures { result ≡ twin.restore filter stored left up corner }
+{
+    if filter == 0 {
+        stored
+    } else if filter == 1 {
+        stored.wrapping_add(left)
+    } else if filter == 2 {
+        stored.wrapping_add(up)
+    } else if filter == 3 {
+        stored.wrapping_add(((left as u16 + up as u16) / 2) as u8)
+    } else {
+        stored.wrapping_add(paeth(left, up, corner))
+    }
+}
+
+/// Paeth's guess: whichever of the three is nearest to `left + up - corner`, and on a tie the earliest of them.
+/// The distances are |up - corner|, |left - corner| and |left + up - 2 corner|.
+fn paeth(left: u8, up: u8, corner: u8) -> u8
+    ensures { result ≡ twin.paeth left up corner }
+{
+    let (a, b, c) = (left as u16, up as u16, corner as u16);
+    let to_left = distance(b, c);
+    let to_up = distance(a, c);
+    let to_corner = distance(a + b, 2 * c);
+    if to_left <= to_up && to_left <= to_corner {
+        left
+    } else if to_up <= to_corner {
+        up
+    } else {
+        corner
+    }
+}
+
+fn distance(x: u16, y: u16) -> u16
+    ensures { result ≡ twin.distance x y }
+{
+    if x < y { y - x } else { x - y }
+}

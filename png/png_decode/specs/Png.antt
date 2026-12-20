@@ -1,0 +1,72 @@
+-- What a PNG file decodes to (ISO/IEC 15948), if it has 8 bits per sample and no interlacing.
+-- Everything else gives nothing: other bit depths, Adam7, a bad checksum, an unknown critical chunk,
+-- chunks out of order, and bytes after IEND. Ancillary chunks are skipped, so a palette's tRNS is lost.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, leb, length, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌+◌, ◌∷◌
+from Rattle.format.specs.Zlib use decode as inflate
+from Rattle.png_decode.specs.Bytes use between
+from Rattle.png_decode.specs.Chunks use IHDR, body, chunk
+from Rattle.png_decode.specs.Header use header, pixel_bytes
+from Rattle.png_decode.specs.Palette use expand
+from Rattle.png_decode.specs.Unfilter use rows
+from native.List use get_or, replicate
+
+-- An image: its width, its height, the bytes of a pixel, and the bytes of its pixels,
+-- which are its rows from the top, each from the left. A pixel is gray, gray and alpha, RGB, or RGBA.
+abbrev pub Image : Type 0
+Image = ℕ × ℕ × ℕ × List ℕ
+
+-- The eight bytes that every PNG file starts with.
+abbrev pub signature : List ℕ
+signature = [ 137, 80, 78, 71, 13, 10, 26, 10 ]
+
+-- Whether `bytes` holds `word` from `at`.
+abbrev pub has : (word bytes : List ℕ) (at : ℕ) → Bool
+has [] bytes at = true
+has (x ∷ word) bytes at = eqb (get_or bytes at 0) x && has word bytes (at + 1)
+
+abbrev pub is_signed : (file : List ℕ) → Bool
+is_signed file = leb 8 (length file) && has signature file 0
+
+mod _ {A B : Type 0} where
+  -- `rest` of what there is, if there is anything.
+  infixl 10 ◌>>=◌
+  abbrev pub ◌>>=◌ : Option A → (A → Option B) → Option B
+  None >>= rest = None
+  Some x >>= rest = rest x
+
+abbrev pub require : Bool → Option ⊤
+require holds = cond holds (Some tt) None
+
+-- The data of a zlib stream (RFC 1950), if it is `size` bytes.
+abbrev pub exactly : (size : ℕ) → Option (List ℕ) → Option (List ℕ)
+exactly size None = None
+exactly size (Some bytes) = cond (eqb (length bytes) size) (Some bytes) None
+
+abbrev pub inflated : (size : ℕ) (stream : List ℕ) → Option (List ℕ)
+inflated size stream = exactly size (inflate stream)
+
+-- The bytes of the image's rows. The stream holds a filter type and `stride` bytes for each row, and no more.
+-- The row above the first counts as zeros.
+abbrev pub samples : (height stride bpp : ℕ) (stream : List ℕ) → Option (List ℕ)
+samples height stride bpp stream = do
+  filtered ← inflated (height * (1 + stride)) stream
+  rows height stride bpp (replicate stride 0) filtered []
+
+-- The image of these samples. A palette image becomes RGB, and any other keeps its samples.
+abbrev pub image : (width height color : ℕ) (palette shades : List ℕ) → Option Image
+image width height color palette shades =
+    cond (eqb color 3) (expand palette shades [] >>= λ pixels. Some (width, height, 3, pixels))
+      (Some (width, height, pixel_bytes color, shades))
+
+-- A file is the signature, IHDR, and the other chunks through IEND.
+unfoldable pub decode : (file : List ℕ) → Option Image
+decode file = do
+  _ ← require (is_signed file)
+  first ← chunk file 8
+  _ ← require (eqb first.0 IHDR)
+  head ← header (between file 16 (16 + first.1))
+  found ← body (length file) head.2 [] 0 [] file (20 + first.1)
+  shades ← samples head.1 (head.0 * pixel_bytes head.2) (pixel_bytes head.2) found.1
+  image head.0 head.1 head.2 found.0 shades

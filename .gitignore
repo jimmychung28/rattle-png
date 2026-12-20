@@ -1,0 +1,4 @@
+/png/bazel-*
+/png/MODULE.bazel.lock
+/png/tests/pngsuite/
+.DS_Store

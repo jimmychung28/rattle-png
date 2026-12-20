@@ -1,0 +1,90 @@
+//! IHDR, the first chunk: the image's size and the layout of its samples.
+
+use crate::chunks::word;
+
+ghost { use Rattle.png_decode.specs.Header as twin };
+
+/// The color types.
+pub const GRAY: u8 = 0;
+pub const RGB: u8 = 2;
+pub const PALETTE: u8 = 3;
+pub const GRAY_ALPHA: u8 = 4;
+pub const RGBA: u8 = 6;
+
+/// A width or a height is below this, and isn't 0.
+const SIDE_LIMIT: u32 = 1 << 31;
+
+/// The bytes of a pixel in the file. A pixel of a palette image is one index.
+pub fn pixel_bytes(color: u8) -> usize
+    ensures { result ≡ twin.pixel_bytes color }
+{
+    if color == RGB {
+        3
+    } else if color == GRAY_ALPHA {
+        2
+    } else if color == RGBA {
+        4
+    } else {
+        1
+    }
+}
+
+/// The bytes of a row, without its filter type.
+pub fn row_bytes(width: u32, color: u8) -> usize
+    ensures { result ≡ width * twin.pixel_bytes color }
+{
+    if color == RGB {
+        width as usize * 3
+    } else if color == GRAY_ALPHA {
+        width as usize * 2
+    } else if color == RGBA {
+        width as usize * 4
+    } else {
+        width as usize
+    }
+}
+
+/// PLTE may come with color, and has to come with a palette image.
+pub fn may_have_palette(color: u8) -> bool
+    ensures { result ≡ twin.may_have_palette color }
+{
+    color == RGB || color == PALETTE || color == RGBA
+}
+
+fn is_color(color: u8) -> bool
+    ensures { result ≡ twin.is_color color }
+{
+    color == GRAY || color == RGB || color == PALETTE || color == GRAY_ALPHA || color == RGBA
+}
+
+fn is_side(side: u32) -> bool
+    ensures { result ≡ twin.is_side side }
+{
+    1 <= side && side < SIDE_LIMIT
+}
+
+/// The width, the height and the color type that IHDR's 13 bytes give. It gives `None` for an image
+/// that this decoder doesn't take: one with a bit depth other than 8, or with interlacing.
+pub fn parse_header(bytes: &[u8]) -> Option<(u32, u32, u8)>
+    ensures { result ≡ twin.header bytes.now }
+{
+    if bytes.len() != 13 {
+        return None;
+    }
+    let width = word(bytes, 0);
+    let height = word(bytes, 4);
+    // The bit depth, the color type, and the methods of compression, filtering and interlacing.
+    let color = bytes[9];
+    if is_side(width)
+        && is_side(height)
+        && bytes[8] == 8
+        && is_color(color)
+        && bytes[10] == 0
+        && bytes[11] == 0
+        && bytes[12] == 0
+    {
+        Some((width, height, color))
+    } else {
+        None
+    }
+}

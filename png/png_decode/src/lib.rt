@@ -1,0 +1,112 @@
+//! Decodes PNG images (ISO/IEC 15948) that have 8 bits per sample and no interlacing.
+//!
+//! It refuses everything else: other bit depths, Adam7, a bad checksum, an unknown critical chunk,
+//! chunks out of order, and bytes after IEND. It skips ancillary chunks, so a palette's tRNS is lost.
+//!
+//! `decode`'s contract is the whole claim: it gives exactly what `specs/Png.antt` says the file decodes to.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod chunks;
+mod header;
+mod palette;
+mod unfilter;
+
+use std::marker::Model;
+
+use chunks::{IHDR, body, next_chunk};
+use header::{PALETTE, parse_header, pixel_bytes, row_bytes};
+use palette::expand;
+use unfilter::unfilter;
+
+ghost { use Rattle.png_decode.specs.Png as twin };
+
+/// No zlib stream gives more bytes than this for each of its own.
+const MOST_RATIO: usize = 1032;
+
+/// A decoded image. `pixels` holds its rows from the top, each from the left,
+/// and each pixel as `channels` bytes: gray, gray and alpha, RGB, or RGBA.
+#[derive(Drop)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub channels: u8,
+    pub pixels: Vec<u8>,
+}
+
+impl Model for Image {
+    ghost Value = { twin.Image };
+    ghost Image = { λ width height channels pixels. (width, height, channels, pixels) };
+}
+
+/// Decodes a whole file. It may abort when memory runs out.
+pub fn decode(file: &[u8]) -> Option<Image>
+    ensures { result ≡ twin.decode file.now }
+{
+    if !is_signed(file) {
+        return None;
+    }
+    let (kind, size) = next_chunk(file, 8)?;
+    if kind != IHDR {
+        return None;
+    }
+    let (width, height, color) = parse_header(&file[16..16 + size])?;
+    let (palette, stream) = body(file, 20 + size, color)?;
+    let shades = samples(&stream, height, row_bytes(width, color), pixel_bytes(color))?;
+    image(width, height, color, &palette, shades)
+}
+
+/// Whether the file starts with PNG's eight bytes.
+fn is_signed(file: &[u8]) -> bool
+    ensures { result ≡ twin.is_signed file.now }
+{
+    file.len() >= 8
+        && file[0] == 137
+        && file[1] == 80
+        && file[2] == 78
+        && file[3] == 71
+        && file[4] == 13
+        && file[5] == 10
+        && file[6] == 26
+        && file[7] == 10
+}
+
+/// The bytes of the image's rows: the stream's data, with the filters undone.
+fn samples(stream: &[u8], height: u32, row_bytes: usize, pixel_bytes: usize) -> Option<Vec<u8>>
+    requires { height < 2 ^ 31 × row_bytes < 2 ^ 33 × 0 < pixel_bytes }
+    ensures { result ≡ twin.samples height row_bytes pixel_bytes stream.now }
+{
+    let filtered = inflated(stream, height as usize * (1 + row_bytes))?;
+    unfilter(&filtered, height, row_bytes, pixel_bytes)
+}
+
+/// Decompresses the image's data, which has to be exactly `size` bytes.
+fn inflated(stream: &[u8], size: usize) -> Option<Vec<u8>>
+    ensures { result ≡ twin.inflated size stream.now }
+{
+    // A stream this short can't hold so much, so don't ask for the memory.
+    if size / MOST_RATIO > stream.len() {
+        return None;
+    }
+    let mut filtered = Vec::zeroed(size);
+    let len = match zip::decompress(stream, &mut filtered) {
+        Ok(len) => len,
+        Err(_) => return None,
+    };
+    if len != size {
+        return None;
+    }
+    Some(filtered)
+}
+
+/// The image of these samples. A palette image becomes RGB.
+fn image(width: u32, height: u32, color: u8, palette: &[u8], shades: Vec<u8>) -> Option<Image>
+    ensures { result ≡ twin.image width height color palette.now shades }
+{
+    if color != PALETTE {
+        return Some(Image { width, height, channels: pixel_bytes(color) as u8, pixels: shades });
+    }
+    let pixels = expand(&shades, palette)?;
+    Some(Image { width, height, channels: 3, pixels })
+}

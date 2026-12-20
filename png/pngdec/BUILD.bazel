@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+DEPS = [
+    "//png_decode",
+    "@rattle//examples/zlib/cli",
+    "@rattle//library/std",
+]
+
+# The proved program: its verdict covers the executable.
+rattle_binary(
+    name = "pngdec",
+    o3 = True,
+    whole_program = True,
+    deps = DEPS,
+)
+
+# The same source with no proof checked, for quick tests of changes.
+rattle_binary(
+    name = "pngdec_fast",
+    srcs = glob(["src/**"]),
+    o3 = True,
+    proved = False,
+    whole_program = True,
+    deps = DEPS,
+)

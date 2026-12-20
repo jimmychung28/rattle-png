@@ -1,0 +1,42 @@
+//! CRC-32 as PNG uses it (ISO 3309, polynomial 0xEDB88320 with its bits reflected).
+//!
+//! This is the plain version, a bit at a time. It follows `specs.crc32` line by line.
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// The polynomial, with its lowest power in the highest bit.
+const POLYNOMIAL: u32 = 0xEDB8_8320;
+
+/// The checksum of `bytes`.
+pub fn crc32(bytes: &[u8]) -> u32
+    ensures { result ≡ specs.crc32 bytes.now }
+{
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &byte in bytes {
+        crc = step(crc, byte);
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
+/// Takes one more byte into the running value.
+fn step(crc: u32, byte: u8) -> u32
+    ensures { result ≡ specs.step crc byte }
+{
+    let mut value = crc ^ byte as u32;
+    for round in 0..8u32 {
+        value = shift(value);
+    }
+    value
+}
+
+/// Divides by x, and subtracts the polynomial if a term fell off.
+fn shift(value: u32) -> u32
+    ensures { result ≡ specs.shift value }
+{
+    if value % 2 == 1 {
+        (value / 2) ^ POLYNOMIAL
+    } else {
+        value / 2
+    }
+}

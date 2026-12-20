@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.crc32.crate.needs use crc32-returns-goal
+from Rattle.crc32.specs use crc32
+
+pub crc32-returns {𝓁} : crc32-returns-goal {𝓁}
+unfolding crc32
+crc32-returns known = grind_qf

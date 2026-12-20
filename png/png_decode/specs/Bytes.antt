@@ -1,0 +1,14 @@
+-- Numbers and ranges in a list of bytes.
+
+from RattleGenerated.Prelude use List, drop, take, ℕ, ◌*◌, ◌+◌
+from native.List use get_or
+
+-- The number in the four bytes from `at`, the highest first. A byte that the list lacks counts as 0.
+abbrev pub word : (bytes : List ℕ) (at : ℕ) → ℕ
+word bytes at =
+    ((get_or bytes at 0 * 256 + get_or bytes (at + 1) 0) * 256 + get_or bytes (at + 2) 0) * 256
+      + get_or bytes (at + 3) 0
+
+-- The bytes from `start` up to `end`, without the one at `end`.
+abbrev pub between : (bytes : List ℕ) (start end : ℕ) → List ℕ
+between bytes start end = drop start (take end bytes)

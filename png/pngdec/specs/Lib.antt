@@ -1,0 +1,34 @@
+-- What `pngdec` writes for a PNG file: the image as a PAM file (Netpbm's P7).
+
+from RattleGenerated.Prelude use List, None, Option, Some, cond, eqb, ℕ, ◌++◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.png_decode.specs.Png use Image, decode
+from text.TextBytes use bytes
+
+-- PAM's name for pixels of so many bytes.
+abbrev pub tuple_type : (channels : ℕ) → List ℕ
+tuple_type channels =
+    cond (eqb channels 1) (bytes "GRAYSCALE")
+      (cond (eqb channels 2) (bytes "GRAYSCALE_ALPHA")
+        (cond (eqb channels 3) (bytes "RGB") (bytes "RGB_ALPHA")))
+
+-- A header of text, with the numbers in decimal, and then the bytes of the pixels as they are.
+abbrev pub pam : Image → List ℕ
+pam image =
+    bytes "P7\nWIDTH "
+    ++ of_natural image.0
+    ++ bytes "\nHEIGHT "
+    ++ of_natural image.1
+    ++ bytes "\nDEPTH "
+    ++ of_natural image.2
+    ++ bytes "\nMAXVAL 255\nTUPLTYPE "
+    ++ tuple_type image.2
+    ++ bytes "\nENDHDR\n"
+    ++ image.3
+
+-- The PAM file of the image that a PNG file decodes to, if it decodes to one.
+abbrev pub converted : (file : List ℕ) → Option (List ℕ)
+converted file = elim (decode file) [
+  | None ↦ None
+  | Some image ↦ Some (pam image)
+]

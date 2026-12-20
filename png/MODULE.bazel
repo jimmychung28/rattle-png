@@ -1,0 +1,9 @@
+"""A PNG decoder in Rattle, proved against a specification that builds on the verified zlib example."""
+
+module(name = "png")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/work/rattle-src/rattle",  # the checkout inside the build container; see env/dev.sh
+)

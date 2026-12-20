@@ -1,0 +1,118 @@
+//! A PNG file is a signature and then chunks: a length, a type, that many bytes, and a checksum of the type and the bytes.
+
+use crc32::crc32;
+
+use crate::header::{PALETTE, may_have_palette};
+
+ghost { use Rattle.png_decode.specs.Chunks as twin };
+ghost { use Rattle.png_decode.specs.Bytes as twin_bytes };
+
+/// The types that this decoder knows, as the big-endian number of their four letters.
+pub const IHDR: u32 = 0x4948_4452;
+pub const PLTE: u32 = 0x504C_5445;
+pub const IDAT: u32 = 0x4944_4154;
+pub const IEND: u32 = 0x4945_4E44;
+
+/// A chunk's length is below this.
+const LENGTH_LIMIT: usize = 1 << 31;
+
+/// The number that the four bytes from `at` hold, the highest first.
+pub fn word(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ twin_bytes.word bytes.now at }
+{
+    ((bytes[at] as u32 * 256 + bytes[at + 1] as u32) * 256 + bytes[at + 2] as u32) * 256
+        + bytes[at + 3] as u32
+}
+
+/// The type of the chunk at `at`, and the length of its data, which starts at `at + 8`.
+/// The next chunk is at `at + 12` and that length. It gives `None` if the file ends early or the checksum is wrong.
+pub fn next_chunk(file: &[u8], at: usize) -> Option<(u32, usize)>
+    requires { at ≤ length file.now }
+    ensures { result ≡ twin.chunk file.now at }
+{
+    if file.len() - at < 12 {
+        return None;
+    }
+    let size = word(file, at) as usize;
+    if size >= LENGTH_LIMIT || size > file.len() - at - 12 {
+        return None;
+    }
+    if crc32(&file[at + 4..at + 8 + size]) != word(file, at + 8 + size) {
+        return None;
+    }
+    Some((word(file, at + 4), size))
+}
+
+/// A decoder may skip a chunk that it doesn't know if the first letter of its type is lowercase.
+fn is_ancillary(kind: u32) -> bool
+    ensures { result ≡ twin.is_ancillary kind }
+{
+    kind / (1 << 29) % 2 == 1
+}
+
+/// Whether IEND may be here: with no data, at the end of the file, after IDAT, and after PLTE in a palette image.
+fn may_end(size: usize, next: usize, color: u8, filled: usize, stage: u8, total: usize) -> bool
+    ensures { result ≡ twin.may_end size next color filled stage total }
+{
+    size == 0 && next == total && stage != 0 && (color != PALETTE || filled != 0)
+}
+
+/// Whether PLTE may be here: the first one, before IDAT, with color, and with 1 to 256 entries of three bytes.
+fn may_fill(size: usize, color: u8, filled: usize, stage: u8) -> bool
+    ensures { result ≡ twin.may_fill size color filled stage }
+{
+    stage == 0 && filled == 0 && may_have_palette(color) && size % 3 == 0 && 1 <= size / 3 && size / 3 <= 256
+}
+
+/// Reads the chunks from `start`, which is after IHDR, through IEND at the end of the file.
+/// Gives the palette, which is empty if there is none, and the zlib stream that the IDAT chunks hold together.
+pub fn body(file: &[u8], start: usize, color: u8) -> Option<(Vec<u8>, Vec<u8>)>
+    requires { start ≤ length file.now }
+    ensures { result ≡ twin.body (length file.now) color [] 0 [] file.now start }
+{
+    let mut palette: Vec<u8> = Vec::new();
+    let mut stream: Vec<u8> = Vec::new();
+    // 0 before the first IDAT, 1 among them, and 2 after the last.
+    let mut stage: u8 = 0;
+    let mut at = start;
+    'chunks: loop {
+        let (kind, size) = next_chunk(file, at)?;
+        let next = at + 12 + size;
+        if kind == IEND {
+            if !may_end(size, next, color, palette.len(), stage, file.len()) {
+                return None;
+            }
+            return Some((palette, stream));
+        }
+        if kind == IDAT {
+            if stage == 2 {
+                return None;
+            }
+            stage = 1;
+            stream.extend_from_bytes(&file[at + 8..at + 8 + size]);
+            at = next;
+            continue 'chunks;
+        }
+        if kind == PLTE {
+            if !may_fill(size, color, palette.len(), stage) {
+                return None;
+            }
+            palette.extend_from_bytes(&file[at + 8..at + 8 + size]);
+            at = next;
+            continue 'chunks;
+        }
+        if !is_ancillary(kind) {
+            return None;
+        }
+        stage = skipped(stage);
+        at = next;
+    }
+}
+
+/// The stage after an ancillary chunk, which ends a run of IDAT chunks.
+fn skipped(stage: u8) -> u8
+    ensures { result ≡ cond (eqb stage 1) 2 stage }
+{
+    if stage == 1 { 2 } else { stage }
+}

@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.crc32.crate.given use crc32-given, step-given
+from Rattle.crc32.specs use rounds
+use Rattle.crc32.specs as spec
+from Prim.Native.Nat use ℕ, ◌-◌
+from RattleGenerated.Prelude use bit_xor
+from std.List use foldl
+from std.Path use ◌≡◌
+
+-- Taking the bytes that are left gives the same as taking them all from the start.
+abbrev pub crc32 {𝓁} : crc32-given {𝓁, _}
+crc32 = record {
+  loop-byte = λ now. foldl spec.step now.crc now.byte-iterator ≡ foldl spec.step 0xFFFFFFFF now.bytes.now;
+}
+
+-- The rounds that are left give the same as all eight from the start.
+abbrev pub step {𝓁} : step-given {𝓁, _}
+step = record {
+  loop-round = λ now. rounds (8 - now.round) now.value ≡ rounds 8 (bit_xor now.crc now.byte);
+}

@@ -1,0 +1,165 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Chunks {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, leb, length, refl, take, ℕ, ◌&&◌, ◌++◌, ◌+◌,
+    ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+use Rattle.png_decode.crate.needs {𝓁} as needs
+from Rattle.png_decode.specs.Bytes use between
+from Rattle.png_decode.specs.Chunks use Body, after, body, chunk
+from native.List use lengths
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- the turns don't matter, once there are enough
+
+-- What reads the chunks after one.
+abbrev Go : Type 0
+Go = List ℕ → ℕ → List ℕ → ℕ → Option Body
+
+-- No chunk is in fewer than 12 bytes.
+chunk_none : (file : List ℕ) (at : ℕ) → length file ≤ at + 11 → chunk file at ≡ None
+chunk_none file at short = grind_qf
+
+chunk_fits : (file : List ℕ) (at : ℕ) (found : ℕ × ℕ)
+    → chunk file at ≡ Some found
+    → at + 12 + found.1 ≤ length file
+chunk_fits file at found is = grind_qf is
+
+-- `after` asks only for chunks that are 12 bytes or more ahead.
+after_same : (go other : Go) (color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ)
+    (at : ℕ) (found : Option (ℕ × ℕ))
+    → ((p : List ℕ) (s : ℕ) (d : List ℕ) (size : ℕ)
+      → go p s d (at + 12 + size) ≡ other p s d (at + 12 + size))
+    → after go color palette stage stream file at found
+      ≡ after other color palette stage stream file at found
+after_same go other color palette stage stream file at None same = refl
+after_same go other color palette stage stream file at (Some found) same =
+    grind_qf (
+      same palette 1 (stream ++ between file (at + 8) (at + 8 + found.1)) found.1,
+      same (between file (at + 8) (at + 8 + found.1)) stage stream found.1,
+      same palette (cond (eqb stage 1) 2 stage) stream found.1)
+
+short : (go : Go) (color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ)
+    → length file ≤ at
+    → after go color palette stage stream file at (chunk file at) ≡ None
+short go color palette stage stream file at few =
+    ap (after go color palette stage stream file at) (chunk_none file at omega)
+
+enough : (f g color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ)
+    → length file ≤ at + f
+    → length file ≤ at + g
+    → body f color palette stage stream file at ≡ body g color palette stage stream file at
+unfolding body
+enough zero zero color palette stage stream file at hf hg = refl
+enough zero (suc g) color palette stage stream file at hf hg =
+    sym (short (λ p s d a. body g color p s d file a) color palette stage stream file at omega)
+enough (suc f) zero color palette stage stream file at hf hg =
+    short (λ p s d a. body f color p s d file a) color palette stage stream file at omega
+enough (suc f) (suc g) color palette stage stream file at hf hg =
+    after_same (λ p s d a. body f color p s d file a) (λ p s d a. body g color p s d file a) color
+      palette stage stream file at (chunk file at)
+      λ p s d size. enough f g color p s d file (at + 12 + size) omega omega
+
+-- One turn, with the same bound on those after it.
+turn : (turns color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ)
+    → length file ≤ at + turns
+    → body turns color palette stage stream file at
+      ≡ after (λ p s d a. body turns color p s d file a) color palette stage stream file at
+          (chunk file at)
+unfolding body
+turn zero color palette stage stream file at few =
+    sym (short (λ p s d a. body zero color p s d file a) color palette stage stream file at omega)
+turn (suc f) color palette stage stream file at few =
+    after_same (λ p s d a. body f color p s d file a) (λ p s d a. body (suc f) color p s d file a)
+      color palette stage stream file at (chunk file at)
+      λ p s d size. enough f (suc f) color p s d file (at + 12 + size) omega omega
+
+-- What the loop knows after `next_chunk` gave `result`.
+turned : (color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ)
+    (result found : Option (ℕ × ℕ))
+    → result ≡ chunk file at
+    → result ≡ found
+    → body (length file) color palette stage stream file at
+      ≡ after (λ p s d a. body (length file) color p s d file a) color palette stage stream file at
+          found
+turned color palette stage stream file at result found twin is =
+    turn (length file) color palette stage stream file at omega
+    ∙ ap (after (λ p s d a. body (length file) color p s d file a) color palette stage stream file
+        at)
+      (sym twin ∙ is)
+
+-- ---- body
+
+pub chunks-body-returns-in_err-kind : needs.chunks-body-returns-in_err-kind-goal
+chunks-body-returns-in_err-kind known =
+    sym (
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result None
+        known.next_chunk-kind.ensures.value known.in_err-kind.is)
+    ∙ known.chunks.invariant.1
+
+pub chunks-body-returns-then-not-may_end : needs.chunks-body-returns-then-not-may_end-goal
+chunks-body-returns-then-not-may_end known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-returns-then-kind-eq1229278788 : needs.chunks-body-returns-then-kind-eq1229278788-goal
+chunks-body-returns-then-kind-eq1229278788 known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-returns-then-stage-eq2 : needs.chunks-body-returns-then-stage-eq2-goal
+chunks-body-returns-then-stage-eq2 known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-chunks-preserved : needs.chunks-body-chunks-preserved-goal
+chunks-body-chunks-preserved known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-returns-then-not-may_fill : needs.chunks-body-returns-then-not-may_fill-goal
+chunks-body-returns-then-not-may_fill known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-chunks-preserved-2 : needs.chunks-body-chunks-preserved-2-goal
+chunks-body-chunks-preserved-2 known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-returns-then-not-is_ancillary : needs.chunks-body-returns-then-not-is_ancillary-goal
+chunks-body-returns-then-not-is_ancillary known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)
+
+pub chunks-body-chunks-preserved-3 : needs.chunks-body-chunks-preserved-3-goal
+chunks-body-chunks-preserved-3 known =
+    let step =
+      turned known.args.color known.chunks.palette known.chunks.stage known.chunks.stream
+        known.args.file.now known.chunks.at known.next_chunk-kind.result
+        (Some known.in_ok-kind.field-0) known.next_chunk-kind.ensures.value known.in_ok-kind.is in
+    grind (with_elements, lengths, is_nil known.chunks.palette, step, known.chunks.invariant.1)

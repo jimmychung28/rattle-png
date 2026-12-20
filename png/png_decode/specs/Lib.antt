@@ -1,0 +1,8 @@
+-- What a PNG file decodes to (ISO/IEC 15948), for images of 8 bits per sample without interlacing.
+-- `Png` has the whole of it, and the others have its parts. Each function of `src/` has a twin here.
+pub mod Bytes
+pub mod Header
+pub mod Chunks
+pub mod Unfilter
+pub mod Palette
+pub mod Png

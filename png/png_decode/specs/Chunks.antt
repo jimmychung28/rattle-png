@@ -1,0 +1,88 @@
+-- A PNG file is a signature and then chunks (ISO/IEC 15948, 5.2 to 5.6).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, eqb, leb, length, ltb, not, ℕ, ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌/◌,
+    ◌^◌, ◌||◌
+from Rattle.crc32.specs use crc32
+from Rattle.png_decode.specs.Bytes use between, word
+from Rattle.png_decode.specs.Header use may_have_palette
+
+-- The types that the decoder knows, each as the number of its four letters.
+abbrev pub IHDR : ℕ
+IHDR = 0x49484452
+
+abbrev pub PLTE : ℕ
+PLTE = 0x504C5445
+
+abbrev pub IDAT : ℕ
+IDAT = 0x49444154
+
+abbrev pub IEND : ℕ
+IEND = 0x49454E44
+
+-- A decoder may skip a chunk that it doesn't know if the first letter of its type is lowercase,
+-- which is bit 5 of the first byte.
+abbrev pub is_ancillary : (kind : ℕ) → Bool
+is_ancillary kind = eqb (kind / 2 ^ 29 % 2) 1
+
+-- The chunk at `at`: its type, and the length of its data.
+-- A chunk is that length in four bytes, the type in four, the data, and in four more the CRC of the type and the data.
+-- So the data is from `at + 8`, and the next chunk is at `at + 12 + length`.
+abbrev pub chunk : (file : List ℕ) (at : ℕ) → Option (ℕ × ℕ)
+chunk file at =
+    let size = word file at in
+    cond
+      (ltb size (2 ^ 31) && leb (at + 12 + size) (length file)
+        && eqb (word file (at + 8 + size)) (crc32 (between file (at + 4) (at + 8 + size))))
+      (Some (word file (at + 4), size))
+      None
+
+-- IEND has no data and ends the file. It comes after IDAT, and a palette image has its PLTE by then.
+abbrev pub may_end : (size next color filled stage total : ℕ) → Bool
+may_end size next color filled stage total =
+    eqb size 0 && eqb next total && not (eqb stage 0) && (not (eqb color 3) || not (eqb filled 0))
+
+-- PLTE comes once and before IDAT, with a color type that may have it, and holds 1 to 256 entries of three bytes.
+abbrev pub may_fill : (size color filled stage : ℕ) → Bool
+may_fill size color filled stage =
+    eqb stage 0 && eqb filled 0 && may_have_palette color && eqb (size % 3) 0 && leb 1 (size / 3)
+      && leb (size / 3) 256
+
+-- The palette, which is empty if there is none, and the data of the IDAT chunks, joined.
+abbrev pub Body : Type 0
+Body = List ℕ × List ℕ
+
+-- What the chunk at `at` does to the palette, the stage and the data so far. `found` is its type and its length,
+-- or nothing, and then the result is nothing.
+-- The stage is 0 before the first IDAT, 1 among them and 2 after the last, so they have to follow one another.
+-- IEND gives the result, and `go` reads the chunks after any other. Ancillary chunks are skipped,
+-- and a critical chunk of any other type is refused, also a second IHDR.
+abbrev pub after :
+    (go : (palette : List ℕ) (stage : ℕ) (stream : List ℕ) (at : ℕ) → Option Body)
+    (color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ)
+    (found : Option (ℕ × ℕ))
+    → Option Body
+after go color palette stage stream file at None = None
+after go color palette stage stream file at (Some found) =
+    let kind = found.0 in
+    let size = found.1 in
+    let content = between file (at + 8) (at + 8 + size) in
+    let next = at + 12 + size in
+    cond (eqb kind IEND)
+      (cond (may_end size next color (length palette) stage (length file))
+        (Some (palette, stream))
+        None)
+      (cond (eqb kind IDAT) (cond (eqb stage 2) None (go palette 1 (stream ++ content) next))
+        (cond (eqb kind PLTE)
+          (cond (may_fill size color (length palette) stage) (go content stage stream next) None)
+          (cond (is_ancillary kind) (go palette (cond (eqb stage 1) 2 stage) stream next) None)))
+
+-- The chunks from `at`, through IEND. `turns` only bounds how many there are, so that this is a definition:
+-- a chunk takes 12 bytes or more, so a file has fewer chunks than bytes.
+unfoldable pub body :
+    (turns color : ℕ) (palette : List ℕ) (stage : ℕ) (stream file : List ℕ) (at : ℕ) → Option Body
+body zero color palette stage stream file at = None
+body (suc turns) color palette stage stream file at =
+    after (λ p s d a. body turns color p s d file a) color palette stage stream file at
+      (chunk file at)

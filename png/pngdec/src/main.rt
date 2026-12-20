@@ -1,0 +1,74 @@
+//! `pngdec`, from a PNG file on standard input to a PAM file (Netpbm's P7) on standard output.
+//! It exits with 0, with 1 if a read or a write fails, or with 2 if it doesn't take the file.
+//! It may abort when memory runs out.
+//!
+//! Only the contract of `main` has to be read, with the `specs/` that it names:
+//! `specs/Lib.antt` here for the PAM file, and `png_decode`'s `specs/Png.antt` for what a PNG file decodes to.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use png_decode::{Image, decode};
+
+ghost { from Rattle.cli.specs.Filter use Exits, OnCourse };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+
+fn main() -> u8
+    always io { Own (OnCourse λ file output. specs.converted file ≡ Some output) io.log }
+    ensures io {
+        Exits
+          (λ file output. elim (specs.converted file) [
+            | Some pam ↦ (result ≡ 0) × (output ≡ pam)
+            | None ↦ (result ≡ 2) × (output ≡ [])
+          ])
+          (all_calls io.log)
+          result
+    }
+{
+    let Some(file) = cli::read_input() else {
+        return cli::CALL_FAILED
+    };
+    let Some(output) = convert(&file) else {
+        return cli::INVALID
+    };
+    cli::write_output(&output)
+}
+
+/// The PAM file of the image that a PNG file holds.
+fn convert(file: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.converted file.now }
+{
+    let image = decode(file)?;
+    Some(pam(&image))
+}
+
+/// The image as a PAM file: a header of text, and then the pixels as they are.
+fn pam(image: &Image) -> Vec<u8>
+    ensures { result ≡ specs.pam image.now }
+{
+    let mut out = format!(
+        "P7\nWIDTH {}\nHEIGHT {}\nDEPTH {}\nMAXVAL 255\nTUPLTYPE {}\nENDHDR\n",
+        image.width,
+        image.height,
+        image.channels,
+        tuple_type(image.channels),
+    )
+    .into_bytes();
+    out.extend_from_bytes(&image.pixels);
+    out
+}
+
+/// PAM's name for pixels of so many bytes.
+fn tuple_type(channels: u8) -> &'static str
+    ensures { result.now ≡ specs.tuple_type channels }
+{
+    if channels == 1 {
+        "GRAYSCALE"
+    } else if channels == 2 {
+        "GRAYSCALE_ALPHA"
+    } else if channels == 3 {
+        "RGB"
+    } else {
+        "RGB_ALPHA"
+    }
+}

@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Unfilter {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, leb, length, refl, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+use Rattle.png_decode.crate.needs {𝓁} as needs
+from Rattle.png_decode.specs.Bytes use between
+from Rattle.png_decode.specs.Unfilter use row, rows
+from native.List use get_or, lengths
+
+-- One more row, if any is left.
+rows_next : (count stride bpp : ℕ) (prior filtered out : List ℕ)
+    → 0 < count
+    → rows count stride bpp prior filtered out
+      ≡ cond (leb (1 + stride) (length filtered) && leb (get_or filtered 0 0) 4)
+          (rows (count - 1) stride bpp
+            (row (get_or filtered 0 0) bpp prior (between filtered 1 (1 + stride)) [])
+            (drop (1 + stride) filtered)
+            (out ++ row (get_or filtered 0 0) bpp prior (between filtered 1 (1 + stride)) []))
+          None
+unfolding rows
+rows_next zero stride bpp prior filtered out some = absurd omega
+rows_next (suc count) stride bpp prior filtered out some = grind_qf
+
+rows_none : (stride bpp : ℕ) (prior filtered out : List ℕ)
+    → rows 0 stride bpp prior filtered out ≡ Some out
+unfolding rows
+rows_none stride bpp prior filtered out = refl
+
+pub unfilter-unfilter-returns-then-len-row_bytes :
+    needs.unfilter-unfilter-returns-then-len-row_bytes-goal
+unfilter-unfilter-returns-then-len-row_bytes known =
+    grind (with_elements, known.loop-_row.invariant.1,
+      rows_next (known.args.height - known.loop-_row._row) known.args.row_bytes
+        known.args.pixel_bytes known.loop-_row.prior known.loop-_row.rest.now known.loop-_row.out
+        (omega known.loop-_row-test.is))
+
+pub unfilter-unfilter-returns-then-filter-gt4 :
+    needs.unfilter-unfilter-returns-then-filter-gt4-goal
+unfilter-unfilter-returns-then-filter-gt4 known =
+    grind (with_elements, known.loop-_row.invariant.1,
+      rows_next (known.args.height - known.loop-_row._row) known.args.row_bytes
+        known.args.pixel_bytes known.loop-_row.prior known.loop-_row.rest.now known.loop-_row.out
+        (omega known.loop-_row-test.is))
+
+pub unfilter-unfilter-loop-_row-preserved : needs.unfilter-unfilter-loop-_row-preserved-goal
+unfilter-unfilter-loop-_row-preserved known =
+    grind (with_elements, lengths, known.loop-_row.invariant.1,
+      rows_next (known.args.height - known.loop-_row._row) known.args.row_bytes
+        known.args.pixel_bytes known.loop-_row.prior known.loop-_row.rest.now known.loop-_row.out
+        (omega known.loop-_row-test.is))
+
+pub unfilter-unfilter-returns : needs.unfilter-unfilter-returns-goal
+unfilter-unfilter-returns known =
+    let left : known.args.height - known.loop-_row._row ≡ 0 = omega known.loop-_row-test.is in
+    grind (known.loop-_row.invariant.1, left,
+      rows_none known.args.row_bytes known.args.pixel_bytes known.loop-_row.prior
+        known.loop-_row.rest.now known.loop-_row.out)

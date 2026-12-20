@@ -1,0 +1,21 @@
+-- CRC-32 (ISO 3309, ITU-T V.42), as PNG's Annex D defines it, a bit at a time.
+-- A running value is the remainder so far, with its bits reflected and inverted.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌
+from RattleGenerated.Prelude use bit_xor, cond, eqb
+from std.List use List, foldl
+
+-- Divides by x, and subtracts the polynomial if a term fell off.
+abbrev pub shift : ℕ → ℕ
+shift value = cond (eqb (value % 2) 1) (bit_xor (value / 2) 0xEDB88320) (value / 2)
+
+abbrev pub rounds : ℕ → ℕ → ℕ
+rounds zero value = value
+rounds (suc n) value = rounds n (shift value)
+
+-- Takes one more byte into the running value.
+abbrev pub step : ℕ → ℕ → ℕ
+step crc byte = rounds 8 (bit_xor crc byte)
+
+unfoldable pub crc32 : List ℕ → ℕ
+crc32 bytes = bit_xor (foldl step 0xFFFFFFFF bytes) 0xFFFFFFFF

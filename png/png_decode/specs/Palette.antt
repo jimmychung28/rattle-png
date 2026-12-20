@@ -1,0 +1,12 @@
+-- A palette image stores an index for each pixel, into PLTE's entries of red, green and blue (ISO/IEC 15948, 11.2.3).
+
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, leb, length, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌∷◌
+from Rattle.png_decode.specs.Bytes use between
+
+-- Each index's entry, after `out`. There is nothing if the palette lacks one of them.
+abbrev pub expand : (palette indices out : List ℕ) → Option (List ℕ)
+expand palette [] out = Some out
+expand palette (index ∷ indices) out =
+    cond (leb (index * 3 + 3) (length palette))
+      (expand palette indices (out ++ between palette (index * 3) (index * 3 + 3)))
+      None

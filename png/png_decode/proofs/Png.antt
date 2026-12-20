@@ -1,0 +1,166 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Png {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, leb, length, refl, take, false, true, ℕ,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.format.specs.Zlib use decode as inflate
+from Rattle.lemmas.specs.Ratio use most_ratio
+use Rattle.png_decode.crate.needs {𝓁} as needs
+from Rattle.png_decode.specs.Bytes use between
+from Rattle.png_decode.specs.Chunks use Body, IHDR, body, chunk
+from Rattle.png_decode.specs.Header use header, pixel_bytes
+from Rattle.png_decode.specs.Png use decode, exactly, image, inflated, is_signed, samples
+from native.List use lengths, take_of_length-le
+from std.Path use sym, ◌∙◌
+
+-- ---- the stream's data
+
+-- A stream can't hold more than 1032 times its length.
+too_few : (size : ℕ) (stream : List ℕ) (found : Option (List ℕ))
+    → inflate stream ≡ found
+    → length stream < size / 1032
+    → exactly size found ≡ None
+too_few size stream None is few = refl
+too_few size stream (Some bytes) is few = grind_qf (most_ratio stream bytes is)
+
+pub inflated-returns-then-size-len : needs.inflated-returns-then-size-len-goal
+inflated-returns-then-size-len known =
+    grind_qf (
+      too_few known.args.size known.args.stream.now (inflate known.args.stream.now) refl
+        (omega (known.if-size-len.is, known.len.ensures.value)))
+
+pub inflated-returns : needs.inflated-returns-goal
+inflated-returns known =
+    let claim = rw known.in-Ok.is at known.decompress.ensures.value in
+    grind (with_elements, lengths, claim.0, claim.1,
+      take_of_length-le known.deref_mut.result.new {i = known.in-Ok.field-0})
+
+-- ---- the whole file: where it stops
+
+mod _ (file : List ℕ) where
+  unfolding decode
+
+  unsigned : is_signed file ≡ false → decode file ≡ None
+  unsigned a = rw a
+
+  no_chunk : is_signed file ≡ true → chunk file 8 ≡ None → decode file ≡ None
+  no_chunk a b = rw (a, b)
+
+  mod _ (first : ℕ × ℕ) where
+    other_first :
+        is_signed file ≡ true → chunk file 8 ≡ Some first → eqb first.0 IHDR ≡ false → decode file ≡ None
+    other_first a b c = rw (a, b, c)
+
+    no_header : is_signed file ≡ true
+        → chunk file 8 ≡ Some first
+        → first.0 ≡ IHDR
+        → header (between file 16 (16 + first.1)) ≡ None
+        → decode file ≡ None
+    no_header a b c d = rw (a, b, c, d)
+
+    mod _ (head : ℕ × ℕ × ℕ) where
+      no_body : is_signed file ≡ true
+          → chunk file 8 ≡ Some first
+          → first.0 ≡ IHDR
+          → header (between file 16 (16 + first.1)) ≡ Some head
+          → body (length file) head.2 [] 0 [] file (20 + first.1) ≡ None
+          → decode file ≡ None
+      no_body a b c d e = rw (a, b, c, d, e)
+
+      mod _ (found : Body) where
+        no_samples : is_signed file ≡ true
+            → chunk file 8 ≡ Some first
+            → first.0 ≡ IHDR
+            → header (between file 16 (16 + first.1)) ≡ Some head
+            → body (length file) head.2 [] 0 [] file (20 + first.1) ≡ Some found
+            → samples head.1 (head.0 * pixel_bytes head.2) (pixel_bytes head.2) found.1 ≡ None
+            → decode file ≡ None
+        no_samples a b c d e f = rw (a, b, c, d, e, f)
+
+        decoded : (shades : List ℕ)
+            → is_signed file ≡ true
+            → chunk file 8 ≡ Some first
+            → first.0 ≡ IHDR
+            → header (between file 16 (16 + first.1)) ≡ Some head
+            → body (length file) head.2 [] 0 [] file (20 + first.1) ≡ Some found
+            → samples head.1 (head.0 * pixel_bytes head.2) (pixel_bytes head.2) found.1 ≡ Some shades
+            → decode file ≡ image head.0 head.1 head.2 found.0 shades
+        decoded shades a b c d e f = rw (a, b, c, d, e, f)
+
+-- ---- decode
+
+pub decode-returns-then-not-is_signed : needs.decode-returns-then-not-is_signed-goal
+decode-returns-then-not-is_signed known =
+    sym (unsigned known.args.file.now (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is))
+
+pub decode-returns-in_err-kind : needs.decode-returns-in_err-kind-goal
+decode-returns-in_err-kind known =
+    sym (
+      no_chunk known.args.file.now (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_err-kind.is))
+
+pub decode-returns-then-kind-ne1229472850 : needs.decode-returns-then-kind-ne1229472850-goal
+decode-returns-then-kind-ne1229472850 known =
+    sym (
+      other_first known.args.file.now known.in_ok-kind.field-0
+        (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_ok-kind.is)
+        grind_qf)
+
+pub decode-returns-in_err-width : needs.decode-returns-in_err-width-goal
+decode-returns-in_err-width known =
+    let file = known.args.file.now in
+    let first = known.in_ok-kind.field-0 in
+    let head : header (between file 16 (16 + first.1)) ≡ None = grind with_elements in
+    sym (
+      no_header file first (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_ok-kind.is)
+        known.if-kind-ne1229472850.is head)
+
+pub decode-returns-in_err-palette : needs.decode-returns-in_err-palette-goal
+decode-returns-in_err-palette known =
+    let file = known.args.file.now in
+    let first = known.in_ok-kind.field-0 in
+    let head : header (between file 16 (16 + first.1)) ≡ Some known.in_ok-width.field-0 =
+      grind with_elements in
+    sym (
+      no_body file first known.in_ok-width.field-0
+        (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_ok-kind.is)
+        known.if-kind-ne1229472850.is head
+        (sym known.body-palette.ensures.value ∙ known.in_err-palette.is))
+
+pub decode-returns-in_err-shades : needs.decode-returns-in_err-shades-goal
+decode-returns-in_err-shades known =
+    let file = known.args.file.now in
+    let first = known.in_ok-kind.field-0 in
+    let h = known.in_ok-width.field-0 in
+    let found = known.in_ok-palette.field-0 in
+    let head : header (between file 16 (16 + first.1)) ≡ Some h = grind with_elements in
+    let none : samples h.1 (h.0 * pixel_bytes h.2) (pixel_bytes h.2) found.1 ≡ None =
+      grind with_elements in
+    sym (
+      no_samples file first h found (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_ok-kind.is)
+        known.if-kind-ne1229472850.is head
+        (sym known.body-palette.ensures.value ∙ known.in_ok-palette.is) none)
+
+pub decode-returns : needs.decode-returns-goal
+decode-returns known =
+    let file = known.args.file.now in
+    let first = known.in_ok-kind.field-0 in
+    let h = known.in_ok-width.field-0 in
+    let found = known.in_ok-palette.field-0 in
+    let shades = known.in_ok-shades.field-0 in
+    let head : header (between file 16 (16 + first.1)) ≡ Some h = grind with_elements in
+    let some : samples h.1 (h.0 * pixel_bytes h.2) (pixel_bytes h.2) found.1 ≡ Some shades =
+      grind with_elements in
+    let whole =
+      decoded file first h found shades
+        (sym known.is_signed.ensures.value ∙ known.if-not-is_signed.is)
+        (sym known.next_chunk-kind.ensures.value ∙ known.in_ok-kind.is)
+        known.if-kind-ne1229472850.is head
+        (sym known.body-palette.ensures.value ∙ known.in_ok-palette.is) some in
+    grind (with_elements, whole)

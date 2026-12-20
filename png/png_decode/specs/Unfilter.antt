@@ -1,0 +1,56 @@
+-- Filters (ISO/IEC 15948, 9). A row is stored as a filter type and then its bytes,
+-- each less a guess from the bytes before it. This adds the guesses back.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, leb, length, ltb, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌∷◌
+from Rattle.png_decode.specs.Bytes use between
+from native.List use get_or
+
+-- How far apart two numbers are. A difference of natural numbers stops at 0.
+abbrev pub distance : ℕ → ℕ → ℕ
+distance x y = (x - y) + (y - x)
+
+-- Paeth's guess: whichever of the three is nearest to `left + up - corner`, and on a tie the earliest of them.
+-- The standard's pa, pb and pc are these distances: |up - corner|, |left - corner| and |left + up - 2 corner|.
+abbrev pub paeth : (left up corner : ℕ) → ℕ
+paeth left up corner =
+    let to_left = distance up corner in
+    let to_up = distance left corner in
+    let to_corner = distance (left + up) (2 * corner) in
+    cond (leb to_left to_up && leb to_left to_corner) left (cond (leb to_up to_corner) up corner)
+
+-- The byte that was stored as `stored` under this filter type: None, Sub, Up, Average or Paeth.
+-- `left` is the byte of the pixel before, `up` the one above, and `corner` the one above that pixel.
+abbrev pub restore : (filter stored left up corner : ℕ) → ℕ
+restore filter stored left up corner =
+    cond (eqb filter 0) stored
+      (cond (eqb filter 1) ((stored + left) % 256)
+        (cond (eqb filter 2) ((stored + up) % 256)
+          (cond (eqb filter 3) ((stored + (left + up) / 2) % 256)
+            ((stored + paeth left up corner) % 256))))
+
+-- The byte a pixel before the one at `x`, which counts as 0 before the first pixel. A pixel is `bpp` bytes.
+abbrev pub before : (bytes : List ℕ) (x bpp : ℕ) → ℕ
+before bytes x bpp = cond (ltb x bpp) 0 (get_or bytes (x - bpp) 0)
+
+-- A row's bytes. `prior` is the row above, `stored` what is left of the stored row, and `line` what is restored of it,
+-- after which the result goes.
+abbrev pub row : (filter bpp : ℕ) (prior stored line : List ℕ) → List ℕ
+row filter bpp prior [] line = line
+row filter bpp prior (byte ∷ stored) line =
+    let x = length line in
+    row filter bpp prior stored
+      (line ++ [ restore filter byte (before line x bpp) (get_or prior x 0) (before prior x bpp) ])
+
+-- `count` rows from the front of `filtered`, each a filter type and `stride` bytes, after `out`.
+-- `prior` is the row above. There is nothing if the input ends early, or a filter type is above 4.
+unfoldable pub rows : (count stride bpp : ℕ) (prior filtered out : List ℕ) → Option (List ℕ)
+rows zero stride bpp prior filtered out = Some out
+rows (suc count) stride bpp prior filtered out =
+    let filter = get_or filtered 0 0 in
+    let line = row filter bpp prior (between filtered 1 (1 + stride)) [] in
+    cond (leb (1 + stride) (length filtered) && leb filter 4)
+      (rows count stride bpp line (drop (1 + stride) filtered) (out ++ line))
+      None
